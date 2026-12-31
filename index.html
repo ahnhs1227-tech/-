@@ -1376,8 +1376,8 @@ function changeVatMode(mode){
   document.querySelectorAll('#itemsBody tr').forEach(tr=>{
     if(tr.dataset.manualTotal !== 'true') return;
     const supply = parseNum(tr.querySelector('[data-role="supply"]').textContent);
-    const tax = manualAmounts(tr, Math.max(0, Math.round(parseNum(
-      tr.querySelector('[data-role="total"]').textContent)))).tax;
+    const tax = manualAmounts(tr, Math.round(parseNum(
+      tr.querySelector('[data-role="total"]').textContent))).tax;
     tr.querySelector('[data-role="total"]').textContent = fmt(mode === 'separate' ? supply : supply + tax);
   });
   syncVatMode(mode);
@@ -1503,8 +1503,8 @@ function bindRowEvents(tr){
       delete tr.dataset.manualTax;
 
       const price = parseNum(tr.querySelector('[data-role="price"]')?.textContent || '');
-      if(price <= 0){
-        const supply = Math.max(0, Math.round(parseNum(supplyCell.textContent)));
+      if(price === 0){
+        const supply = Math.round(parseNum(supplyCell.textContent));
         supplyCell.textContent = supply ? fmt(supply) : '';
       }
 
@@ -1631,6 +1631,9 @@ function renumber(){
   });
 }
 
+// 0.5는 0에서 멀어지는 방향으로 반올림 (양수/음수 대칭)
+function roundSym(n){ return n < 0 ? -Math.round(-n) : Math.round(n); }
+
 function parseNum(str){
   const n = parseFloat(String(str).replace(/[^0-9.\-]/g, ''));
   return isNaN(n) ? 0 : n;
@@ -1648,6 +1651,7 @@ const bigUnitKor = ['', '만', '억', '조'];
 function numberToKorean(num){
   num = Math.round(num);
   if (num === 0) return '영';
+  if (num < 0) return '마이너스 ' + numberToKorean(-num);
   let result = '';
   let groups = [];
   let n = num;
@@ -1700,8 +1704,8 @@ function manualAmounts(tr, total){
   if(Number.isFinite(savedSupply) && Number.isFinite(savedTax) && expected === total){
     return {supply:savedSupply, tax:savedTax};
   }
-  const supply = isVatSeparate() ? total : Math.round(total / 1.1);
-  const tax = isVatSeparate() ? Math.round(supply * 0.1) : total - supply;
+  const supply = isVatSeparate() ? total : roundSym(total / 1.1);
+  const tax = isVatSeparate() ? roundSym(supply * 0.1) : total - supply;
   tr.dataset.manualSupply = String(supply);
   tr.dataset.manualTax = String(tax);
   return {supply, tax};
@@ -1724,7 +1728,7 @@ function reverseCalcRowFromTotal(tr, formatTotal){
     return;
   }
 
-  const total = Math.max(0, Math.round(parseNum(raw)));
+  const total = Math.round(parseNum(raw));
 
   // VAT 10% 포함금액 역산.
   // 세액을 차액으로 계산해 공급가액 + 세액 = 입력 합계가 정확히 맞도록 함.
@@ -1744,7 +1748,7 @@ function reverseCalcRowFromTotal(tr, formatTotal){
 
 /*
   행별 금액 계산 우선순위
-  1) 단가 > 0 : 수량 × 단가 = 공급가액 → 세액(10%) → 합계
+  1) 단가 ≠ 0 (음수면 할인) : 수량 × 단가 = 공급가액 → 세액(10%) → 합계
   2) 단가가 빈칸 또는 0 : 공급가액 직접 입력 → 세액(10%) → 합계
   3) 합계 직접 입력 : 합계 ÷ 1.1로 공급가액 역산 → 세액은 차액
 */
@@ -1762,7 +1766,7 @@ function calcAll(){
 
     // 합계를 직접 입력한 행은 그 금액을 우선하여 역산
     if(tr.dataset.manualTotal === 'true'){
-      total = Math.max(0, Math.round(parseNum(totalCell.textContent)));
+      total = Math.round(parseNum(totalCell.textContent));
       ({supply, tax} = manualAmounts(tr, total));
 
       supplyCell.classList.remove('readonly');
@@ -1777,7 +1781,7 @@ function calcAll(){
 
       // 단가가 실제로 0보다 클 때만 '단가기준 자동계산'으로 처리.
       // 빈칸 또는 0이면 공급가액을 직접 입력할 수 있다.
-      const hasPrice = priceRaw !== '' && price > 0;
+      const hasPrice = priceRaw !== '' && price !== 0;
 
       if(hasPrice){
         // 기존 방식: 단가가 있으면 수량 × 단가
@@ -1792,7 +1796,7 @@ function calcAll(){
         supply = parseNum(supplyCell.textContent);
       }
 
-      tax = Math.round(supply * 0.1);
+      tax = roundSym(supply * 0.1);
       total = isVatSeparate() ? supply : supply + tax;
       taxCell.textContent = !isVatSeparate() && supply ? fmt(tax) : '';
       totalCell.textContent = supply ? fmt(total) : '';
